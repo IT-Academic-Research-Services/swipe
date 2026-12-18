@@ -10,7 +10,6 @@ from botocore import xform_name
 from botocore.exceptions import ClientError  # type: ignore
 
 from . import s3, s3_object, sqs
-from .reporting import send_message_to_sentry
 
 logger = logging.getLogger()
 
@@ -55,7 +54,7 @@ def get_stage_output(sfn_state, stage):
         return json.loads(s3_object(output_uri).get()["Body"].read().decode().strip() or '{}')
     except ClientError as e:
         if e.response["Error"]["Code"] == "NoSuchKey":
-            logger.warning('get_stage_output() no such file: %s', output_uri)
+            logger.warning('get_stage_output(): no such file [%s]', output_uri)
             return {}
         else:
             raise e
@@ -64,7 +63,13 @@ def get_stage_output(sfn_state, stage):
 def raise_state_error(stage, stage_output, sfn_state):
     """Extract Batch job error, if any, and drop error metadata to avoid overrunning the Step Functions state size limit"""
 
-    send_message_to_sentry(f"stage failed: {stage}", sfn_state=sfn_state, **stage_output)
+    # Sending this message to Sentry is redundant and spammy; just log it fully here, and let the Sentry wrapper handle the actual thrown Exception
+    logger.warning(
+        f"raise_state_error(): stage [%s] failed with stage_output [%s]",
+        stage,
+        stage_output,
+        extra={"sfn_data": sfn_state}
+    )
 
     # Try to get the error from the Stage Output file first
     if "error" in stage_output:

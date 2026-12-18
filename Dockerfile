@@ -22,6 +22,8 @@ RUN sed -i s/archive.ubuntu.com/us-west-2.ec2.archive.ubuntu.com/ /etc/apt/sourc
         echo 'APT::Install-Recommends "false";' > /etc/apt/apt.conf.d/98idseq; \
         echo 'APT::Install-Suggests "false";' > /etc/apt/apt.conf.d/99idseq
 
+# docker.io is the largest package at 250MB+ / half of all package disk space usage.
+# The docker daemons never run inside the container - removing them saves 150MB+
 RUN apt-get -q update && apt-get -q install -y \
         git \
         jq \
@@ -52,7 +54,8 @@ RUN apt-get -q update && apt-get -q install -y \
         python3-dateutil \
         python3-psutil \
         python3-boto3 \
-        awscli
+        awscli \
+    && rm -rf /var/lib/apt/lists/* /usr/bin/dockerd /usr/bin/containerd*
 
 # miniwdl requires us to pin importlib-metadata because v5.0.0 is a breaking change
 #   miniwdl v1.7.1 has an update to be compatible with importlib-metadata v5.0.0 but we can't
@@ -67,16 +70,12 @@ ADD https://raw.githubusercontent.com/chanzuckerberg/miniwdl/v${MINIWDL_VERSION}
 ADD scripts/init.sh /usr/local/bin
 RUN chmod +x /usr/local/bin/clean_download_cache.sh
 
-# docker.io is the largest package at 250MB+ / half of all package disk space usage.
-# The docker daemons never run inside the container - removing them saves 150MB+
-RUN rm -f /usr/bin/dockerd /usr/bin/containerd*
-
 ADD miniwdl-plugins miniwdl-plugins
 
-RUN pip install miniwdl-plugins/s3upload
-RUN pip install miniwdl-plugins/sfn_wdl
-RUN pip install miniwdl-plugins/s3parcp_download
-RUN pip install miniwdl-plugins/sns_notification
+RUN pip3 install miniwdl-plugins/s3upload
+RUN pip3 install miniwdl-plugins/sfn_wdl
+RUN pip3 install miniwdl-plugins/s3parcp_download
+RUN pip3 install miniwdl-plugins/sns_notification
 
 RUN cd /usr/bin; curl -O https://amazon-ecr-credential-helper-releases.s3.amazonaws.com/0.4.0/linux-${TARGETARCH}/docker-credential-ecr-login
 RUN chmod +x /usr/bin/docker-credential-ecr-login

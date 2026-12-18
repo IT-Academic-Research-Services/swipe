@@ -34,7 +34,8 @@ import logging
 
 from sfn_io_helper import batch_events, reporting, stage_io
 
-logging.getLogger().setLevel(logging.INFO)
+logger = logging.getLogger()
+logger.setLevel(logging.INFO)
 
 
 def preprocess_input(sfn_data, _):
@@ -77,18 +78,16 @@ def handle_success(sfn_data, _):
     reporting.notify_success(sfn_state=sfn_state)
     # The CurrentState passed to HandleSuccess should always carry
     # OutputPrefix (it lives on the top-level execution Input). So this should never fail.
+    # noinspection PyBroadException
     try:
         stage_io.delete_restricted_intermediate_files(sfn_state)
-    except Exception as ex:
-        logging.exception(
+    except Exception:
+        logger.exception(
             "delete_restricted_intermediate_files failed during handle_success; continuing as "
-            "the job is not considered a failure simply because intermediate files were not deleted."
+            "the job is not considered a failure simply because intermediate files were not deleted.",
+            extra={"sfn_data": sfn_data}
         )
-        reporting.send_exception_to_sentry(
-            ex,
-            cause="delete_restricted_intermediate_files failed during handle_success",
-            sfn_data=sfn_data
-        )
+
     # stage_io.delete_sample_files(sfn_state)
     return sfn_state
 
@@ -121,12 +120,17 @@ def find_failure(sfn_state):
 
 def handle_failure(sfn_data, _):
     # This Lambda MUST raise an exception with the details of the error that caused the failure.
-    sfn_state = sfn_data["Input"]
     assert sfn_data["CurrentState"] == "HandleFailure"
+    sfn_state = sfn_data["Input"]
     reporting.notify_failure(sfn_state=sfn_state)
 
     error, cause = find_failure(sfn_state)
-    reporting.send_message_to_sentry(error, cause=cause, sfn_data=sfn_data)
+    logger.warning(
+        f"handle_failure(): called with error [%s] cause [%s]",
+        error,
+        cause,
+        extra={"sfn_data": sfn_data}
+    )
 
     # Clean up restricted intermediate files before propagating the failure, so cleanup runs
     # regardless of the terminal state of the execution. This is BEST-EFFORT: it must never
@@ -134,21 +138,19 @@ def handle_failure(sfn_data, _):
     # does not always carry OutputPrefix, and a cleanup exception here used to replace the real
     # TaskFailed cause with e.g. KeyError 'OutputPrefix' (SMP-1571). Log and continue so the
     # underlying stage error below always becomes the propagated failure.
+    # noinspection PyBroadException
     try:
         stage_io.delete_restricted_intermediate_files(sfn_state)
-    except Exception as ex:
-        logging.exception(
+    except Exception:
+        logger.exception(
             "delete_restricted_intermediate_files failed during handle_failure; continuing so "
-            "the real stage error is propagated instead of being masked by the cleanup error."
-        )
-        reporting.send_exception_to_sentry(
-            ex,
-            cause="delete_restricted_intermediate_files failed during handle_failure",
-            sfn_data=sfn_data
+            "the real stage error is propagated instead of being masked by the cleanup error.",
+            extra={"sfn_data": sfn_data}
         )
 
     # stage_io.delete_sample_files(sfn_state)
     failure_type = type(error, (Exception,), dict())
+    # noinspection PyBroadException
     try:
         cause = json.loads(cause)["errorMessage"]
     except Exception:
