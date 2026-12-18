@@ -1,7 +1,4 @@
-import json
-import logging
 import os
-import sentry_sdk
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import DefaultDict
@@ -15,22 +12,6 @@ def notify_success(sfn_state):
 
 def notify_failure(sfn_state):
     """Placeholder for sending a message to a queue for push based result processing"""
-
-
-def send_exception_to_sentry(error: Exception, **kwargs):
-    logging.exception(f"send_exception_to_sentry called with kwargs %s", json.dumps(kwargs), exc_info=error)
-    with sentry_sdk.isolation_scope() as scope:
-        if kwargs:
-            scope.set_context("details", kwargs)
-        sentry_sdk.capture_exception(error)
-
-
-def send_message_to_sentry(message: str, **kwargs):
-    logging.error(f"send_message_to_sentry called with message [%s] and kwargs %s", message, json.dumps(kwargs))
-    with sentry_sdk.isolation_scope() as scope:
-        if kwargs:
-            scope.set_context("details", kwargs)
-        sentry_sdk.capture_message(message)
 
 
 def emit_batch_metric_values(event, namespace=os.environ["APP_NAME"]):
